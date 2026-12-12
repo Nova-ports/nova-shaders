@@ -11,6 +11,15 @@ mirrored in the matching GitHub Release.
 
 Nothing yet.
 
+## [1.0.1] — 2026-12-12
+
+### Fixed
+
+- Startup crash (`IllegalClassLoadError`): the `GameRendererInvoker`
+  interface lived inside the mixin package, which Mixin forbids
+  referencing from regular code. It now lives in
+  `com.novashaders.api`, outside the mixin package.
+
 ## [1.0.0] — 2026-12-12
 
 First public release. Full release text:
@@ -57,5 +66,6 @@ First public release. Full release text:
 - If Iris is installed, running two loaders for the same pack at once is
   not supported — leave `"shaderpack": ""` and let Iris load its pack.
 
-[Unreleased]: https://github.com/Nova-ports/nova-shaders/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Nova-ports/nova-shaders/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.0

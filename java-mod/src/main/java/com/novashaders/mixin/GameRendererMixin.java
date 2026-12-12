@@ -1,6 +1,7 @@
 package com.novashaders.mixin;
 
 import com.novashaders.ScaleManager;
+import com.novashaders.api.GameRendererInvoker;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.resources.Identifier;

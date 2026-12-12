@@ -2,7 +2,7 @@ package com.novashaders;
 
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.novashaders.mixin.GameRendererInvoker;
+import com.novashaders.api.GameRendererInvoker;
 import com.novashaders.nativebridge.RustNative;
 import com.novashaders.pack.ShaderpackManager;
 import net.minecraft.client.Minecraft;
