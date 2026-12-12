@@ -11,6 +11,17 @@ mirrored in the matching GitHub Release.
 
 Nothing yet.
 
+## [1.0.4] — 2026-12-12
+
+### Fixed
+
+- **"pack has no composite/final" false refusals**: pack discovery now
+  unwraps zips that wrap everything in a nested folder (several levels
+  deep) and falls back to a `program/` subfolder, so packs whose
+  `composite`/`final` programs live in non-standard layouts are found
+  and applied without Iris. Include resolution is based on the real
+  pack root in those layouts too.
+
 ## [1.0.3] — 2026-12-12
 
 ### Fixed
@@ -101,7 +112,8 @@ First public release. Full release text:
 - If Iris is installed, running two loaders for the same pack at once is
   not supported — leave `"shaderpack": ""` and let Iris load its pack.
 
-[Unreleased]: https://github.com/Nova-ports/nova-shaders/compare/v1.0.3...HEAD
+[Unreleased]: https://github.com/Nova-ports/nova-shaders/compare/v1.0.4...HEAD
+[1.0.4]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.4
 [1.0.3]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.3
 [1.0.2]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.2
 [1.0.1]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.1

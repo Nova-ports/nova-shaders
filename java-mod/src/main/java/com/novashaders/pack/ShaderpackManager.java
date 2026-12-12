@@ -294,8 +294,13 @@ public final class ShaderpackManager {
     private static Boolean buildGenerated(Path entry, int tier, Path resourcePackDir) {
         try {
             Path packRoot = prepareExtracted(entry);
-            Path shadersDir = Files.isDirectory(packRoot.resolve("shaders"))
-                    ? packRoot.resolve("shaders") : packRoot;
+            Path shadersDir = findShadersDir(packRoot);
+            if (!hasAnyPassFile(shadersDir)
+                    && Files.isDirectory(shadersDir.resolve("program"))
+                    && hasAnyPassFile(shadersDir.resolve("program"))) {
+                shadersDir = shadersDir.resolve("program");
+            }
+            Path effectiveRoot = effectivePackRoot(packRoot, shadersDir);
 
             List<Pass> passes = discoverPasses(shadersDir);
             if (passes.isEmpty()) {
@@ -306,10 +311,10 @@ public final class ShaderpackManager {
             List<String> converted = new ArrayList<>();
             for (Pass pass : passes) {
                 Path file = shadersDir.resolve(pass.fileName());
-                String rel = packRoot.relativize(file).toString().replace('\\', '/');
+                String rel = effectiveRoot.relativize(file).toString().replace('\\', '/');
                 String src;
                 if (RustNative.isAvailable()) {
-                    src = RustNative.preprocessFile(Path.of(rel), packRoot, "", tier, false);
+                    src = RustNative.preprocessFile(Path.of(rel), effectiveRoot, "", tier, false);
                 } else {
                     src = Files.readString(file);
                 }
@@ -324,6 +329,65 @@ public final class ShaderpackManager {
         }
     }
 
+    /**
+     * Locate the actual shaders directory inside an extracted pack.
+     * Handles the layouts found in the wild: standard {@code shaders/} at
+     * the root, the pack root itself being the shaders folder, and zips
+     * that wrap everything in one nested folder (possibly several levels).
+     */
+    private static Path findShadersDir(Path packRoot) throws IOException {
+        Path cur = packRoot;
+        for (int depth = 0; depth < 4; depth++) {
+            if (Files.isDirectory(cur.resolve("shaders"))) {
+                return cur.resolve("shaders");
+            }
+            if (Files.isRegularFile(cur.resolve("shaders.properties"))
+                    || Files.isRegularFile(cur.resolve("composite.fsh"))
+                    || Files.isRegularFile(cur.resolve("final.fsh"))) {
+                return cur;
+            }
+            Path onlyChild = null;
+            try (var stream = Files.list(cur)) {
+                List<Path> dirs = stream.filter(Files::isDirectory).toList();
+                if (dirs.size() == 1) {
+                    onlyChild = dirs.get(0);
+                }
+            }
+            if (onlyChild == null) {
+                break;
+            }
+            cur = onlyChild;
+        }
+        return packRoot;
+    }
+
+    private static boolean hasAnyPassFile(Path dir) {
+        if (Files.isRegularFile(dir.resolve("final.fsh"))) {
+            return true;
+        }
+        for (int i = 0; i <= 15; i++) {
+            String name = i == 0 ? "composite.fsh" : "composite" + i + ".fsh";
+            if (Files.isRegularFile(dir.resolve(name))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Root that include resolution (`/lib/...`) should be based on. */
+    private static Path effectivePackRoot(Path packRoot, Path shadersDir) {
+        Path fn = shadersDir.getFileName();
+        if (fn != null && fn.toString().equals("program")
+                && shadersDir.getParent() != null
+                && "shaders".equals(String.valueOf(shadersDir.getParent().getFileName()))) {
+            return shadersDir.getParent().getParent();
+        }
+        if (fn != null && fn.toString().equals("shaders")) {
+            return shadersDir.getParent();
+        }
+        return packRoot;
+    }
+
     private static List<Pass> discoverPasses(Path shadersDir) throws IOException {
         List<String> wanted = new ArrayList<>();
         for (int i = 0; i <= 15; i++) {
@@ -332,7 +396,11 @@ public final class ShaderpackManager {
         }
         if (Files.isRegularFile(shadersDir.resolve("final.fsh"))) wanted.add("final.fsh");
 
-        Set<String> disabled = parseDisabledPrograms(shadersDir.resolve("shaders.properties"));
+        Path properties = shadersDir.resolve("shaders.properties");
+        if (!Files.isRegularFile(properties) && shadersDir.getParent() != null) {
+            properties = shadersDir.getParent().resolve("shaders.properties");
+        }
+        Set<String> disabled = parseDisabledPrograms(properties);
         wanted.removeIf(name -> disabled.contains(stripExtension(name)));
 
         List<Pass> passes = new ArrayList<>();
