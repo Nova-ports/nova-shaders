@@ -5,12 +5,15 @@
 //! controller watches an exponential moving average of frame times and
 //! steps the internal render scale between 1.00 and 0.50:
 //!
-//! * EMA above target + 15%  → scale × 0.92 (about 15% fewer pixels), fast.
-//! * EMA below target − 10%  → scale × 1.04, gentler climb back up. (The
-//!   asymmetry matters: a pack that got cheaper at low scale must be able
-//!   to probe its way back up instead of getting stuck at the floor.)
-//! * A cooldown window (20 frames ≈ 0.3 s at 60 fps) between steps stops
-//!   oscillation ("yo-yoing" resolution) that makes DRS feel nauseating.
+//! * Effective frame time = blend of a slow EMA (α=0.05) and a fast EMA
+//!   (α=0.20), so a suddenly heavy scene (forest, village, pack enable) is
+//!   reacted to within a few frames instead of half a second.
+//! * Overload steps are severity-scaled (×0.93 mild, ×0.88 at 1.5× over,
+//!   ×0.82 at 2× over) with a short 10-frame cooldown — reach a playable
+//!   scale fast. Recovery steps are ×1.03 with a long 24-frame cooldown.
+//!   (The asymmetry matters: a pack that got cheaper at low scale must be
+//!   able to probe its way back up instead of getting stuck at the floor,
+//!   but climbing must never yo-yo.)
 //! * A dead-band around the target keeps the picture perfectly still when
 //!   the frame budget is met — most of the time nothing changes at all.
 //!
@@ -60,6 +63,7 @@ impl Tier {
 pub struct Governor {
     target_ms: f64,
     ema_ms: f64,
+    ema_fast_ms: f64,
     scale: f64,
     min_scale: f64,
     max_scale: f64,
@@ -67,8 +71,10 @@ pub struct Governor {
     frames_seen: u64,
 }
 
-const COOLDOWN_FRAMES: u32 = 20;
+const COOLDOWN_DOWN_FRAMES: u32 = 10;
+const COOLDOWN_UP_FRAMES: u32 = 24;
 const EMA_ALPHA: f64 = 0.05;
+const EMA_FAST_ALPHA: f64 = 0.20;
 
 impl Governor {
     pub fn new(target_fps: f64) -> Self {
@@ -80,6 +86,7 @@ impl Governor {
         Governor {
             target_ms: 1000.0 / fps,
             ema_ms: 1000.0 / fps,
+            ema_fast_ms: 1000.0 / fps,
             scale: 1.0,
             min_scale: 0.50,
             max_scale: 1.0,
@@ -103,10 +110,11 @@ impl Governor {
             return self.scale;
         }
         // Clamp absurd spikes (alt-tab, GC pause) so one hitch cannot
-        // slam the resolution to the floor. 2.5x target is still far above
+        // slam the resolution to the floor. 2.2x target is still far above
         // any sustained-heavy-frame signal the controller must react to.
-        let clamped = frame_ms.min(self.target_ms * 2.5);
+        let clamped = frame_ms.min(self.target_ms * 2.2);
         self.ema_ms += (clamped - self.ema_ms) * EMA_ALPHA;
+        self.ema_fast_ms += (clamped - self.ema_fast_ms) * EMA_FAST_ALPHA;
         self.frames_seen += 1;
 
         if self.cooldown > 0 {
@@ -114,14 +122,23 @@ impl Governor {
             return self.scale;
         }
 
-        let over = self.target_ms * 1.15;
-        let under = self.target_ms * 0.90;
-        if self.ema_ms > over && self.scale > self.min_scale {
-            self.scale = (self.scale * 0.92).max(self.min_scale);
-            self.cooldown = COOLDOWN_FRAMES;
-        } else if self.ema_ms < under && self.scale < self.max_scale {
-            self.scale = (self.scale * 1.04).min(self.max_scale);
-            self.cooldown = COOLDOWN_FRAMES;
+        // Blend: mostly the stable EMA, enough fast EMA to react quickly
+        // to a scene change without chasing single-frame noise.
+        let effective = self.ema_ms * 0.65 + self.ema_fast_ms * 0.35;
+        let ratio = effective / self.target_ms;
+        if ratio > 1.15 && self.scale > self.min_scale {
+            let factor = if ratio >= 2.0 {
+                0.82
+            } else if ratio >= 1.5 {
+                0.88
+            } else {
+                0.93
+            };
+            self.scale = (self.scale * factor).max(self.min_scale);
+            self.cooldown = COOLDOWN_DOWN_FRAMES;
+        } else if ratio < 0.90 && self.scale < self.max_scale {
+            self.scale = (self.scale * 1.03).min(self.max_scale);
+            self.cooldown = COOLDOWN_UP_FRAMES;
         }
         self.scale
     }
@@ -200,6 +217,32 @@ mod tests {
         assert_eq!(g.update(f64::NAN), 1.0);
         assert_eq!(g.update(-5.0), 1.0);
         assert_eq!(g.update(0.0), 1.0);
+    }
+
+    #[test]
+    fn severe_overload_drops_scale_fast() {
+        // 2x over budget sustained: severity steps (x0.82/x0.88) with the
+        // short down-cooldown must reach the floor well within 300 frames.
+        let mut g = Governor::new(60.0);
+        let mut frames_to_floor = 0u64;
+        for i in 1..=300 {
+            g.update(33.4); // ~2x target
+            if g.scale() <= 0.51 && frames_to_floor == 0 {
+                frames_to_floor = i;
+                break;
+            }
+        }
+        assert!(frames_to_floor > 0, "never reached floor, scale {}", g.scale());
+        assert!(frames_to_floor <= 200, "too slow: {frames_to_floor} frames");
+    }
+
+    #[test]
+    fn custom_min_scale_is_respected() {
+        let mut g = Governor::with_range(60.0, 0.35, 1.0);
+        for _ in 0..900 {
+            g.update(33.0);
+        }
+        assert_eq!(g.scale(), 0.35);
     }
 
     #[test]

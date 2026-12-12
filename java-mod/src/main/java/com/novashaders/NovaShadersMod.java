@@ -1,5 +1,6 @@
 package com.novashaders;
 
+import com.novashaders.gui.NovaShadersScreen;
 import com.novashaders.nativebridge.RustNative;
 import com.novashaders.pack.ShaderpackManager;
 import net.fabricmc.api.ClientModInitializer;
@@ -24,6 +25,7 @@ public final class NovaShadersMod implements ClientModInitializer {
 
     private static KeyMapping cycleKey;
     private static KeyMapping cyclePackKey;
+    private static KeyMapping openGuiKey;
 
     @Override
     public void onInitializeClient() {
@@ -53,11 +55,20 @@ public final class NovaShadersMod implements ClientModInitializer {
                 "key.novashaders.cycle_mode", GLFW.GLFW_KEY_F6, category);
         cyclePackKey = new KeyMapping(
                 "key.novashaders.cycle_pack", GLFW.GLFW_KEY_F7, category);
+        openGuiKey = new KeyMapping(
+                "key.novashaders.open_gui", GLFW.GLFW_KEY_F8, category);
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             // One-shot: enable the config-named standalone pack once the
             // client (resource manager, shader manager) fully exists.
             ShaderpackManager.tryEnableConfigured(client);
+            while (openGuiKey.consumeClick()) {
+                if (client.screen instanceof NovaShadersScreen) {
+                    client.setScreen(null);
+                } else {
+                    client.setScreen(new NovaShadersScreen(client.screen));
+                }
+            }
             while (cyclePackKey.consumeClick()) {
                 String status = ShaderpackManager.cycleNext(client);
                 if (client.player != null) {

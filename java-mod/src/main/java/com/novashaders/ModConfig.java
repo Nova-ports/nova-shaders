@@ -44,6 +44,8 @@ public final class ModConfig {
     public String shaderpack = "";
     /** -1 = auto (current governor tier at enable time), else 0..3. */
     public int shaderpackTier = -1;
+    /** Rebuild the active pack with a cheaper tier when the governor stays low. */
+    public boolean autoRetier = true;
 
     private static final Pattern MODE_P = Pattern.compile("\"mode\"\\s*:\\s*\"(\\w+)\"");
     private static final Pattern FPS_P = Pattern.compile("\"targetFps\"\\s*:\\s*([0-9.]+)");
@@ -52,6 +54,7 @@ public final class ModConfig {
     private static final Pattern HUD_P = Pattern.compile("\"showHud\"\\s*:\\s*(true|false)");
     private static final Pattern PACK_P = Pattern.compile("\"shaderpack\"\\s*:\\s*\"([^\"]*)\"");
     private static final Pattern PACK_TIER_P = Pattern.compile("\"shaderpackTier\"\\s*:\\s*(-?\\d+)");
+    private static final Pattern RETIER_P = Pattern.compile("\"autoRetier\"\\s*:\\s*(true|false)");
 
     public static ModConfig load(Path gameDir) {
         ModConfig cfg = new ModConfig();
@@ -74,6 +77,8 @@ public final class ModConfig {
                     } catch (NumberFormatException ignored) {
                     }
                 }
+                String retier = group(text, RETIER_P);
+                if (retier != null) cfg.autoRetier = Boolean.parseBoolean(retier);
             } else {
                 cfg.save(gameDir);
             }
@@ -93,12 +98,13 @@ public final class ModConfig {
                   "fixedScale": %s,
                   "showHud": %s,
                   "shaderpack": "%s",
-                  "shaderpackTier": %d
+                  "shaderpackTier": %d,
+                  "autoRetier": %s
                 }
                 """.formatted(mode.name().toLowerCase(),
                 trimNum(targetFps), trimNum(minScale), trimNum(fixedScale), showHud,
                 shaderpack == null ? "" : shaderpack.replace("\\", "\\\\").replace("\"", "\\\""),
-                shaderpackTier);
+                shaderpackTier, autoRetier);
         try {
             Files.createDirectories(file.getParent());
             Files.writeString(file, json);

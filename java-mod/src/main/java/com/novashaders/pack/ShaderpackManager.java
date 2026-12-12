@@ -76,6 +76,11 @@ public final class ShaderpackManager {
     private static boolean configuredAttempted;
     private static List<Pass> pendingPasses = List.of();
     private static String pendingName;
+    private static Path pendingEntry;
+    private static int pendingTier;
+    private static Path activeEntry;
+    private static int builtTier = -1;
+    private static long lastBuildMs;
 
     private ShaderpackManager() {
     }
@@ -90,6 +95,30 @@ public final class ShaderpackManager {
 
     public static String activeName() {
         return activeName;
+    }
+
+    public static boolean isPending() {
+        return pending;
+    }
+
+    /**
+     * If the governor has been sitting at a worse tier than the one the
+     * active pack was built with, rebuild the pack with the cheaper tier
+     * defines (RS_LOW/RS_ULTRA_LOW) — at most once per 20 s, only downward.
+     * Called every frame from ScaleManager; cheap when idle.
+     */
+    public static void maybeAutoRetier() {
+        if (!isActive() || pending || activeEntry == null) return;
+        ModConfig cfg = ScaleManager.config();
+        if (cfg == null || !cfg.autoRetier || cfg.shaderpackTier >= 0) return;
+        int tier = ScaleManager.tier();
+        if (tier <= builtTier) return;
+        long now = System.currentTimeMillis();
+        if (now - lastBuildMs < 20_000L) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) return;
+        NovaShadersMod.LOGGER.info("NovaShaders: auto-retier pack {} -> {} rebuild", builtTier, tier);
+        startBuild(mc, activeEntry);
     }
 
     // ------------------------------------------------------------------ API
@@ -147,7 +176,7 @@ public final class ShaderpackManager {
 
     public static synchronized void disable(Minecraft mc) {
         boolean wasActive = activeName != null;
-        activeName = null;
+        activeName = null; activeEntry = null;
         ScaleManager.refreshPostEffect();
         if (mc == null) return;
         try {
@@ -167,7 +196,7 @@ public final class ShaderpackManager {
 
     // ------------------------------------------------------------- discovery
 
-    static List<Path> listShaderpacks() {
+    public static List<Path> listShaderpacks() {
         if (gameDir == null) return List.of();
         Path dir = gameDir.resolve("shaderpacks");
         try {
@@ -220,7 +249,9 @@ public final class ShaderpackManager {
         }
         pending = true;
         pendingName = entry.getFileName().toString();
+        pendingEntry = entry;
         int tier = configuredTier();
+        pendingTier = tier;
         CompletableFuture
                 .supplyAsync(() -> buildGenerated(entry, tier), WORKER)
                 .whenComplete((ok, err) -> mc.execute(() -> {
@@ -500,7 +531,7 @@ public final class ShaderpackManager {
     private static void finishInstall(Minecraft mc, Throwable err) {
         if (err != null) {
             NovaShadersMod.LOGGER.error("NovaShaders: resource reload for standalone pack failed: {}", rootMessage(err));
-            activeName = null;
+            activeName = null; activeEntry = null;
             ScaleManager.refreshPostEffect();
             sendStatus(mc, "шейдерпак не загрузился (см. лог)");
             return;
@@ -510,18 +541,21 @@ public final class ShaderpackManager {
         // through ShaderManager recovery.
         try {
             if (!validatePassPipelines()) {
-                activeName = null;
+                activeName = null; activeEntry = null;
                 ScaleManager.refreshPostEffect();
                 sendStatus(mc, "шейдерпак не скомпилировался — подробности в логе, пак отключён");
                 return;
             }
         } catch (Throwable t) {
             NovaShadersMod.LOGGER.error("NovaShaders: pack validation crashed: {}", t.toString());
-            activeName = null;
+            activeName = null; activeEntry = null;
             ScaleManager.refreshPostEffect();
             return;
         }
         activeName = pendingName;
+        activeEntry = pendingEntry;
+        builtTier = pendingTier;
+        lastBuildMs = System.currentTimeMillis();
         ScaleManager.refreshPostEffect();
         NovaShadersMod.LOGGER.info("NovaShaders: standalone shaderpack '{}' active ({} passes)",
                 activeName, pendingPasses.size());

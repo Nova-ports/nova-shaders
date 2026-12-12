@@ -4,7 +4,8 @@
     "package": "com.novashaders.mixin",
     "compatibilityLevel": "JAVA_21",
     "client": [
-        "GameRendererMixin"
+        "GameRendererMixin",
+        "VideoSettingsMixin"
     ],
     "injectors": {
         "defaultRequire": 1

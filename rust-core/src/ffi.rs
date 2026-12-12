@@ -132,6 +132,18 @@ pub extern "C" fn rs_governor_new(target_fps: c_double) -> *mut c_void {
     Box::into_raw(Box::new(Governor::new(target_fps))) as *mut c_void
 }
 
+/// Governor with explicit scale range (used by the GUI min-scale setting).
+#[no_mangle]
+pub extern "C" fn rs_governor_new_ex(
+    target_fps: c_double,
+    min_scale: c_double,
+    max_scale: c_double,
+) -> *mut c_void {
+    Box::into_raw(Box::new(Governor::with_range(
+        target_fps, min_scale, max_scale,
+    ))) as *mut c_void
+}
+
 #[no_mangle]
 pub extern "C" fn rs_governor_update(gov: *mut c_void, frame_ms: c_double) -> c_double {
     if gov.is_null() {

@@ -1,5 +1,6 @@
 {
   "key.novashaders.cycle_mode": "NovaShaders: cycle mode (auto/fixed/off)",
   "key.novashaders.cycle_pack": "NovaShaders: next shaderpack (standalone)",
-  "key.category.novashaders.main": "NovaShaders"
+  "key.novashaders.open_gui": "Nova Shaders: open settings screen",
+  "key.category.novashaders.main": "Nova Shaders"
 }

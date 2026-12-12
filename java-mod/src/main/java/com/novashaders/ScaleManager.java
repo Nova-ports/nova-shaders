@@ -23,6 +23,9 @@ public final class ScaleManager {
 
     public static final Identifier UPSCALE_POST_EFFECT =
             Identifier.fromNamespaceAndPath(NovaShadersMod.MOD_ID, "upscale");
+    /** Single-pass variant (no sharpen taps) used near native scale. */
+    public static final Identifier UPSCALE_LIGHT_POST_EFFECT =
+            Identifier.fromNamespaceAndPath(NovaShadersMod.MOD_ID, "upscale_light");
 
     private static ModConfig config;
     private static RustNative.GovernorBridge governor;
@@ -44,6 +47,10 @@ public final class ScaleManager {
 
     public static ModConfig config() {
         return config;
+    }
+
+    public static Path gameDir() {
+        return gameDir;
     }
 
     public static double scale() {
@@ -71,6 +78,13 @@ public final class ScaleManager {
         return RustNative.isAvailable();
     }
 
+    /** Recreate the governor after targetFps/minScale edits (GUI sliders). */
+    public static void recreateGovernor() {
+        if (config != null) {
+            governor = RustNative.newGovernor(config);
+        }
+    }
+
     /** Called at the tail of every rendered frame (render thread). */
     public static void onFrameEnd() {
         long now = System.nanoTime();
@@ -87,11 +101,17 @@ public final class ScaleManager {
             case FIXED -> config.fixedScale;
             case OFF -> 1.0;
         };
+        // Snap near-native scales to exactly 1.0: no target resize churn
+        // and no post pass for a <3% resolution difference nobody can see.
+        if (desiredScale > 0.97) {
+            desiredScale = 1.0;
+        }
 
-        if (Math.abs(desiredScale - appliedScale) >= 0.01) {
+        if (Math.abs(desiredScale - appliedScale) >= 0.015) {
             appliedScale = desiredScale;
             applyScale();
         }
+        ShaderpackManager.maybeAutoRetier();
     }
 
     /** Called after the vanilla window resize reapplies full size. */
@@ -144,10 +164,13 @@ public final class ScaleManager {
             // or one of ours.
             Identifier desired = ShaderpackManager.isActive()
                     ? ShaderpackManager.PACK_POST_EFFECT
-                    : (appliedScale < 0.999 ? UPSCALE_POST_EFFECT : null);
+                    : (appliedScale >= 0.999 ? null
+                        : appliedScale >= 0.88 ? UPSCALE_LIGHT_POST_EFFECT
+                        : UPSCALE_POST_EFFECT);
             Identifier current = gr.currentPostEffect();
             boolean ours = current == null
                     || UPSCALE_POST_EFFECT.equals(current)
+                    || UPSCALE_LIGHT_POST_EFFECT.equals(current)
                     || ShaderpackManager.PACK_POST_EFFECT.equals(current);
             if (desired != null && !desired.equals(current) && ours) {
                 ((GameRendererInvoker) gr).novashaders$setPostEffect(desired);

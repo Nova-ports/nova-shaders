@@ -42,6 +42,7 @@ public final class RustNative {
     private static final Arena ARENA = Arena.ofConfined();
 
     private static MethodHandle governorNew;
+    private static MethodHandle governorNewEx; // optional (older dlls lack it)
     private static MethodHandle governorUpdate;
     private static MethodHandle governorTier;
     private static MethodHandle governorEmaMs;
@@ -70,6 +71,11 @@ public final class RustNative {
 
             governorNew = downcall(linker, lookup, "rs_governor_new",
                     FunctionDescriptor.of(ValueLayout.ADDRESS, ValueLayout.JAVA_DOUBLE));
+            governorNewEx = lookup.find("rs_governor_new_ex")
+                    .map(addr -> linker.downcallHandle(addr,
+                            FunctionDescriptor.of(ValueLayout.ADDRESS,
+                                    ValueLayout.JAVA_DOUBLE, ValueLayout.JAVA_DOUBLE, ValueLayout.JAVA_DOUBLE)))
+                    .orElse(null);
             governorUpdate = downcall(linker, lookup, "rs_governor_update",
                     FunctionDescriptor.of(ValueLayout.JAVA_DOUBLE, ValueLayout.ADDRESS, ValueLayout.JAVA_DOUBLE));
             governorTier = downcall(linker, lookup, "rs_governor_tier",
@@ -124,7 +130,13 @@ public final class RustNative {
     public static GovernorBridge newGovernor(ModConfig config) {
         if (available) {
             try {
-                MemorySegment handle = (MemorySegment) governorNew.invokeExact(config.targetFps);
+                MemorySegment handle;
+                if (governorNewEx != null) {
+                    handle = (MemorySegment) governorNewEx.invokeExact(
+                            config.targetFps, config.minScale, 1.0);
+                } else {
+                    handle = (MemorySegment) governorNew.invokeExact(config.targetFps);
+                }
                 if (handle != MemorySegment.NULL) {
                     return new NativeGovernor(handle);
                 }
