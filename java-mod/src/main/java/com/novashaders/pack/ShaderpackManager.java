@@ -142,7 +142,7 @@ public final class ShaderpackManager {
     public static synchronized String enableNamed(Minecraft mc, String name) {
         List<Path> packs = listShaderpacks();
         Path entry = resolveNamed(packs, name);
-        if (entry == null) return "пак не найден: " + name;
+        if (entry == null) return "pack not found: " + name;
         startBuild(mc, entry);
         return entry.getFileName().toString();
     }
@@ -154,7 +154,7 @@ public final class ShaderpackManager {
     public static synchronized String cycleNext(Minecraft mc) {
         List<Path> packs = listShaderpacks();
         if (packs.isEmpty()) {
-            return "паков нет — положи .zip в shaderpacks/";
+            return "no packs — put a .zip in shaderpacks/";
         }
         String current = activeName != null ? activeName : configuredName();
         int idx = -1;
@@ -167,7 +167,7 @@ public final class ShaderpackManager {
         int next = idx + 1;
         if (next >= packs.size()) {
             disable(mc);
-            return "шейдерпак выключен";
+            return "shaderpack disabled";
         }
         Path entry = packs.get(next);
         startBuild(mc, entry);
@@ -259,7 +259,7 @@ public final class ShaderpackManager {
                     if (err != null) {
                         NovaShadersMod.LOGGER.error("NovaShaders: standalone pack build failed for {}: {}",
                                 entry.getFileName(), rootMessage(err));
-                        sendStatus(mc, "шейдерпак не собран (см. лог): " + rootMessage(err));
+                        sendStatus(mc, "shaderpack build failed (see log): " + rootMessage(err));
                         return;
                     }
                     installGenerated(mc);
@@ -282,7 +282,7 @@ public final class ShaderpackManager {
             List<Pass> passes = discoverPasses(shadersDir);
             if (passes.isEmpty()) {
                 throw new IllegalStateException(
-                        "в паке нет composite/final — standalone без Iris поддерживает только их");
+                        "pack has no composite/final — standalone without Iris only supports those");
             }
 
             List<String> converted = new ArrayList<>();
@@ -524,7 +524,7 @@ public final class ShaderpackManager {
             mc.reloadResourcePacks().whenComplete((v, err) -> mc.execute(() -> finishInstall(mc, err)));
         } catch (Throwable t) {
             NovaShadersMod.LOGGER.error("NovaShaders: could not install generated pack: {}", t.toString());
-            sendStatus(mc, "шейдерпак не применился (см. лог)");
+            sendStatus(mc, "shaderpack was not applied (see log)");
         }
     }
 
@@ -533,7 +533,7 @@ public final class ShaderpackManager {
             NovaShadersMod.LOGGER.error("NovaShaders: resource reload for standalone pack failed: {}", rootMessage(err));
             activeName = null; activeEntry = null;
             ScaleManager.refreshPostEffect();
-            sendStatus(mc, "шейдерпак не загрузился (см. лог)");
+            sendStatus(mc, "shaderpack failed to load (see log)");
             return;
         }
         // Validate-compile every pack pass BEFORE enabling the post effect,
@@ -543,7 +543,7 @@ public final class ShaderpackManager {
             if (!validatePassPipelines()) {
                 activeName = null; activeEntry = null;
                 ScaleManager.refreshPostEffect();
-                sendStatus(mc, "шейдерпак не скомпилировался — подробности в логе, пак отключён");
+                sendStatus(mc, "shaderpack failed to compile — details in log, pack disabled");
                 return;
             }
         } catch (Throwable t) {
@@ -559,7 +559,7 @@ public final class ShaderpackManager {
         ScaleManager.refreshPostEffect();
         NovaShadersMod.LOGGER.info("NovaShaders: standalone shaderpack '{}' active ({} passes)",
                 activeName, pendingPasses.size());
-        sendStatus(mc, "шейдерпак (standalone): " + activeName);
+        sendStatus(mc, "shaderpack (standalone): " + activeName);
     }
 
     private static boolean validatePassPipelines() {

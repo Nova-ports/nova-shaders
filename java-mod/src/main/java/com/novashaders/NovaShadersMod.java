@@ -73,16 +73,16 @@ public final class NovaShadersMod implements ClientModInitializer {
                 String status = ShaderpackManager.cycleNext(client);
                 if (client.player != null) {
                     client.player.sendSystemMessage(Component.literal(
-                            "NovaShaders: шейдерпак — " + status));
+                            "Nova Shaders: shaderpack — " + status));
                 }
             }
             while (cycleKey.consumeClick()) {
                 ModConfig.Mode mode = ScaleManager.cycleMode();
                 if (client.player != null) {
                     client.player.sendSystemMessage(Component.literal(
-                            "NovaShaders: режим " + mode.name().toLowerCase()
-                                    + " · масштаб " + String.format(java.util.Locale.ROOT, "%.2f", ScaleManager.scale())
-                                    + (RustNative.isAvailable() ? "" : " · Java-ядро (нет нативной либы)")));
+                            "Nova Shaders: mode " + mode.name().toLowerCase()
+                                    + " · scale " + String.format(java.util.Locale.ROOT, "%.2f", ScaleManager.scale())
+                                    + (RustNative.isAvailable() ? "" : " · Java core (no native lib)")));
                 }
             }
         });

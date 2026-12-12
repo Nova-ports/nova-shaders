@@ -1,8 +1,9 @@
-# Nova Shaders — шейдерное ядро на Rust для Minecraft 26.1.2 (Fabric)
+# Nova Shaders — a Rust shader core for Minecraft 26.1.2 (Fabric)
 
-Мод, который делает тяжёлые шейдеры играбельными не магией, а тремя честными
-механиками. Центр тяжести — **нативное ядро на Rust** (`rust-core/`), Java —
-тонкая Fabric-обёртка (`java-mod/`).
+A mod that makes heavy shaderpacks playable — not by magic, but by asking
+the GPU for fewer pixels, upscaling smartly, and doing all shader
+preparation work off the render thread in native Rust. It even runs
+Iris-style shaderpacks **without Iris installed**.
 
 ![Minecraft](https://img.shields.io/badge/Minecraft-26.1.2-44BD32)
 ![Java](https://img.shields.io/badge/Java-25-ED8B00)
@@ -10,77 +11,145 @@
 ![Rust](https://img.shields.io/badge/Rust-core-DEA584)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 
-> **Документация репозитория:** этот [README.md](README.md) — обзор,
-> установка и использование; [CHANGELOG.md](CHANGELOG.md) — история
-> изменений по версиям; [docs/releases/v1.0.0.md](docs/releases/v1.0.0.md) —
-> текст релиза 1.0.0 для GitHub Releases. Готовый мод —
-> `novashaders-1.0.0.jar` в релизе [v1.0.0](https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.0).
+> 📚 **Repository docs:** this README — overview, benefits, controls and
+> installation; [CHANGELOG.md](CHANGELOG.md) — version history;
+> [docs/releases/v1.0.0.md](docs/releases/v1.0.0.md) — the v1.0.0 release
+> text. Ready-to-play jar: [novashaders-1.0.0.jar on the v1.0.0 release](https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.0).
 
-## Почему «даже тяжёлые шейдеры летают» — и где граница честности
+## 🌟 Why even the heaviest shaders fly
 
-Rust не ускоряет GPU: если фрагментный шейдер просит 40 выборок текстуры на
-пиксель в 4K, никакая смена языка не сделает это бесплатным при том же
-разрешении. Поэтому ускорение достигается там, где оно реально есть:
+Rust cannot make the GPU faster: if a fragment shader asks for 40 texture
+fetches per pixel at 4K, no language change makes that free at the same
+resolution. Nova Shaders wins where speed is actually available:
 
-1. **Динамическое разрешение (главный выигрыш).** Адаптивный губернатор на Rust
-   следит за EMA времени кадра (медленная + быстрая, для резких сцен) и
-   ступенями снижает внутреннее разрешение (100% → мин. масштаб из конфига).
-   Масштаб 0.7 = 49% пикселей, 0.5 = 25%. Стоимость почти любого
-   суперсэмплингового/пост-эффектного шейдера падает квадратично. Шаги вниз
-   зависят от тяжести перегруза (×0.93 → ×0.82) и быстрые (кулдаун 10 кадров),
-   шаги вверх медленные (×1.03, кулдаун 24) — без «йо-йо». Вблизи нативного
-   разрешения масштаб прилипает к 1.0 без лишних ресайзов таргета.
-2. **Апскейл с резкостью.** Ванильный PostChain-постпроцесс `novashaders:upscale`:
-   направленный EASU-lite апскейл (тянет выборки вдоль рёбер, а не поперёк) +
-   RCAS-lite резкость с защитой от ореолов. Возвращает картинке чёткость,
-   потерянную при снижении разрешения.
-3. **Ноль работы на рендер-потоке при подготовке шейдеров.** Препроцессор
-   GLSL-шейдерпаков (OptiFine/Iris-синтаксис: `#include`, `#define`,
-   `#ifdef/#if/#elif` с вычислителем выражений, `#pragma once`, хоистинг
-   `#version`, экспаншн макросов, вырезание мёртвых веток) работает на Rust
-   параллельно по всем ядрам — переключение пака не морозит игру. Результат
-   кэшируется по хэшу содержимого.
-4. **Качество-тиры для паков.** Губернатор выдаёт тир (Ultra/Balanced/Lite/
-   Potato). Препроцессор инжектит `RS_TIER`, `RS_LOW`, `RS_ULTRA_LOW` —
-   пак, который ветвит тяжёлые эффекты под `#ifdef RS_LOW`, автоматически
-   компилирует лёгкий вариант, когда GPU не тянет.
+### 1. Dynamic resolution — the big win
 
-Бонус: чистая Java-реализация губернатора (тот же алгоритм) — мод работает и
-без нативной либы, просто без Rust-препроцессора.
+An adaptive governor (running in Rust) watches your frame times with a
+fast + slow EMA pair and steps the internal render scale between 100% and
+your configured minimum. The math is quadratic in your favour:
 
-## Режимы (клавиша F6)
+| Scale | Pixels | Typical effect |
+|---|---|---|
+| 1.00 | 100% | native |
+| 0.85 | 72% | −28% GPU load |
+| 0.70 | 49% | about 2× fps on pixel-bound packs |
+| 0.50 | 25% | survival mode, still full effects |
 
-| Режим | Что делает |
+Steps down are severity-scaled (×0.93 for mild overload, ×0.82 when frames
+take twice the budget) and quick (10-frame cooldown), so a sudden heavy
+scene reaches a playable scale in a fraction of a second. Steps up are
+gentle (×1.03 every 24 frames), with a dead-band around the target, so the
+picture never "yo-yos". Near native resolution the scale snaps to exactly
+1.0 — no pointless target resizes, no post pass.
+
+### 2. Edge-directed upscale + sharpening
+
+Dropping resolution only helps if the stretched picture still looks good.
+The built-in post pass stretches samples **along** edges longer than
+**across** them (EASU-lite), then adds contrast-adaptive sharpening
+(RCAS-lite) with overshoot protection. Near native scale a light variant
+skips the sharpening taps entirely.
+
+### 3. Zero render-thread work when preparing shaders
+
+Switching shaderpacks normally freezes the game while hundreds of GLSL
+files are preprocessed line-by-line on the render thread. Here a native
+Rust preprocessor (OptiFine/Iris syntax: `#include`, `#define`,
+`#ifdef/#if/#elif` with expression evaluation, `#pragma once`, `#version`
+handling) runs across **all CPU cores**, expands macros, deletes dead
+`#ifdef` branches before the driver ever sees them, and caches results by
+content hash. Result: pack switches are fast, and your GPU driver compiles
+less code.
+
+### 4. Automatic quality tiers for packs
+
+The governor continuously knows its quality tier (Ultra → Balanced → Lite
+→ Potato). Packs can react to injected macros (`RS_TIER`, `RS_LOW`,
+`RS_ULTRA_LOW`), and with **auto-tiers** enabled Nova Shaders rebuilds the
+active pack with cheaper defines automatically when the governor stays at
+a low tier (at most once every 20 s, only downwards). The pack itself
+becomes lighter — not just smaller.
+
+### 5. Works even if the native library fails to load
+
+The same governor algorithm is mirrored in pure Java. If the Rust library
+cannot load on your system, dynamic resolution and upscaling still work;
+only Rust shader preprocessing is unavailable.
+
+## 🎨 Iris shaderpacks — without Iris
+
+Nova Shaders runs Iris-format packs **on its own**, no Iris mod needed:
+
+1. Drop a pack `.zip`/`.jar` (or an extracted folder) into the
+   `shaderpacks/` folder in your game directory — the same folder Iris uses.
+2. Press **F7** (cycles packs: first → second → … → off), pick the pack in
+   the GUI (**F8**), or set `"shaderpack"` in the config.
+
+Under the hood the pack is extracted to a cache, its `composite*` and
+`final` programs are preprocessed in Rust, converted to the vanilla
+post-chain conventions, assembled into a generated resource pack, and
+compile-validated *before* anything is enabled — a broken pack disables
+itself cleanly with a log/chat message instead of crashing the game.
+
+> ⚠️ **Honest limits of standalone mode:** only `composite`,
+> `composite1..15` and `final` passes run (bloom, tonemapping, vignette,
+> colour grading…) on top of the vanilla-lit frame. `gbuffers_*`,
+> `deferred*` and `shadow` passes are **not** executed — they need Iris's
+> render interception. Non-sampler pack uniforms (time, sun matrices…)
+> stay zero. A pack without `composite`/`final` is politely refused.
+>
+> If you **do** have Iris installed, leave `"shaderpack": ""` in the
+> config: Iris loads its own pack (we don't touch it) and Nova Shaders
+> keeps doing dynamic resolution on top. Running two loaders for the
+> same pack at once is not supported.
+
+## 🖥️ GUI — Iris-style, at F8
+
+Press **F8** in game, or use the **“Nova Shaders…”** button at the bottom
+left of Video Settings:
+
+- **Left:** scrollable shaderpack list (`(no pack)` + everything in
+  `shaderpacks/`). Click to apply instantly in standalone mode.
+- **Right:** live status — active pack, current scale and pixel saving,
+  governor tier, frame time vs target, Rust/Java core.
+- **Buttons:** resolution mode, minimum scale, pack quality tier
+  (rebuilds the pack), pack auto-tiers, HUD on/off.
+- **Iris-style sliders:** target FPS (30–240) and fixed scale.
+- **Bottom:** “shaderpacks folder” (opens your file explorer), Refresh, Done.
+
+### Controls
+
+| Key | Action |
 |---|---|
-| `auto` (по умолчанию) | Губернатор сам двигает масштаб 1.00–0.50 |
-| `fixed` | Фиксированный масштаб из конфига (`fixedScale`, по умолчанию 0.85) |
-| `off` | Родное разрешение, пост-эффект выключен |
+| **F6** | Resolution mode: auto → fixed → off |
+| **F7** | Next shaderpack (standalone cycle) |
+| **F8** | Open the Nova Shaders screen |
 
-HUD в левом верхнем углу: режим, масштаб, % пикселей, тир, средний кадр,
-активный пак.
+| Mode | What it does |
+|---|---|
+| `auto` (default) | Governor moves the scale automatically (1.00 down to your minimum) |
+| `fixed` | Fixed scale from config (`fixedScale`, default 0.85) |
+| `off` | Native resolution, post effect disabled |
 
-## GUI (как у Iris, клавиша F8 или кнопка в Video Settings)
+The HUD (top-left) shows mode, scale, pixel percentage, tier, average
+frame time and the active pack.
 
-Экран **Nova Shaders** открывается кнопкой «Nova Shaders…» в левом нижнем углу
-ванильных настроек графики (Video Settings) или клавишей **F8** из игры:
+## 📥 Installation
 
-- слева — прокручиваемый список паков из `shaderpacks/` (плюс «(нет пака)»):
-  клик мгновенно применяет/выключает пак в standalone-режиме;
-- справа — живой статус (активный пак, масштаб, тир, кадр, ядро Rust/Java);
-- кнопки: режим разрешения, мин. масштаб, качество пака (тир, с пересборкой
-  пака), авто-тиры, HUD;
-- слайдеры в стиле Iris: целевые FPS (30–240) и фиксированный масштаб;
-- внизу: «Папка shaderpacks» (открывает проводник), «Обновить», «Готово».
+You need: **Minecraft 26.1.2**, **Fabric Loader ≥ 0.19.2**, **Fabric API**
+for 26.1.2, and **Java 25** (the launcher provides it for 26.1.2).
 
-**Авто-тиры пака** (`autoRetier`, по умолчанию вкл): если губернатор устойчиво
-держит низкий тир, активный пак раз в ≥20 с автоматически пересобирается с
-более дешёвыми defines (`RS_LOW`/`RS_ULTRA_LOW`) — эффекты пака становятся
-легче без ручного вмешательства. Ручной `"shaderpackTier"` в конфиге авто-тиры
-отключает.
+1. Download `novashaders-1.0.0.jar` from the
+   [v1.0.0 release](https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.0).
+2. Put it into your `mods/` folder.
+3. (Optional) Drop a shaderpack `.zip` into `shaderpacks/`, launch the
+   game and press **F7** — or open **F8** and click your pack.
+4. That's it — Iris is not required. 🎮
 
-## Конфиг
+## ⚙️ Configuration
 
-`config/novashaders.json` (создаётся при первом запуске):
+Created automatically at `config/novashaders.json` on first launch; the
+GUI edits most of these for you:
 
 ```json
 {
@@ -95,140 +164,24 @@ HUD в левом верхнем углу: режим, масштаб, % пик�
 }
 ```
 
-## Как использовать с реальными шейдерпаками
+| Field | Meaning |
+|---|---|
+| `mode` | `auto` (governor) · `fixed` · `off` |
+| `targetFps` | Frame-rate budget the governor steers to |
+| `minScale` | Lowest render scale the governor may reach |
+| `fixedScale` | Scale used in `fixed` mode |
+| `showHud` | Show the overlay |
+| `shaderpack` | Standalone pack file/folder name from `shaderpacks/` (empty = none) |
+| `shaderpackTier` | `-1` = auto (governor tier), else forced 0=Ultra … 3=Potato |
+| `autoRetier` | Auto-rebuild pack at a cheaper tier when fps stays low |
 
-**Iris не нужен.** Мод автономно запускает Iris-паки (подмножество — см. ниже):
+## ⚠️ Known limitations
 
-- Положи `.zip`/`.jar` (или распакованную папку) пака в `<gameDir>/shaderpacks/`
-  — ту же папку, что смотрит Iris. Дальше либо клавиша **F7** (цикл паков:
-  первый → второй → … → выкл), либо пропиши имя в конфиге (`"shaderpack"`).
-- Что происходит внутри: пак распаковывается в кэш, его `composite*` и
-  `final` фрагментные шейдеры проходят Rust-препроцессор, конвертируются под
-  ванильный PostChain (`colortex0`→`InSampler`, `depthtex0`→`DepthSampler`,
-  `gl_FragColor`→`fragColor` и т.п.), собираются в сгенерированный
-  ресурс-пак `NovaShadersStandalone` (формат 84.0 под 26.1.2), игра делает
-  перезагрузку ресурсов, пассы валидируются компиляцией — и только потом
-  эффекты пака встают в пост-эффект. Битый пак отключается с записью в лог,
-  без краша.
-- Если Iris всё же установлен: оставь `"shaderpack": ""` — Iris сам загрузит
-  свой пак (мы его не трогаем), а NovaShaders продолжит делать динамическое
-  разрешение поверх. Одновременная работа двух загрузчиков одного пака
-  не поддерживается.
-
-**Границы standalone-подмножества (честно):**
-- Выполняются только `composite`, `composite1..15` и `final` (порядок как в
-  Iris после gbuffers/deferred). Проходы `gbuffers_*`, `deferred*`, `shadow`
-  НЕ выполняются — им нужна перехватная машинерия Iris, которой здесь нет.
-  То есть эффекты (блум, тонемэппинг, виньетка, цветокоррекция) лягут поверх
-  ванильно-освещённого кадра, а не поверх deferred-буферов пака.
-- Юниформы пака, кроме сэмплеров (`frameTimeCounter`, матрицы солнца и т.п.),
-  остаются нулевыми: у ванильного PostChain только статические юниформы из
-  JSON, динамических биндов в этой версии нет.
-- Пак без `composite`/`final` (только одни gbuffers) честно откажет с
-  сообщением в лог и чат.
-
-Бонус-путь: **оптимизация исходников пака** — распакуй пак, прогони CLI
-(см. ниже), перепакуй. Мёртвые `#ifdef`-ветки вырезаны, макросы раскрыты,
-комментарии сняты — драйверу компилировать меньше, а с тиром ниже эффект ещё
-дешевле.
-
-## Rust CLI (работает без Minecraft)
-
-```powershell
-cd rust-core
-cargo +stable-x86_64-pc-windows-gnu build --release   # или обычный cargo build --release с MSVC
-
-# Оптимизировать шейдерпак:
-.\target\release\nova-shaders-cli.exe preprocess <packDir> <outDir> --tier 2 --minify
-
-# Замер: параллельная vs последовательная обработка
-.\target\release\nova-shaders-cli.exe bench <packDir>
-
-# Симуляция губернатора: тяжёлый пак при целевом 60 FPS
-.\target\release\nova-shaders-cli.exe govern --fps 60 --frame-ms 33 --frames 600
-
-# Хэш обработанного файла (для своего кэша)
-.\target\release\nova-shaders-cli.exe hash shaders/program/gbuffers_terrain.fsh --base <packDir>
-```
-
-Тесты: `cargo test --release` (22 теста: препроцессор, оптимизатор, кэш,
-губернатор, параллельный пайплайн, end-to-end на `pack-example/`).
-
-Проверка ABI из Java 25 (тот же FFM-путь, что использует мод):
-
-```powershell
-$env:JAVA_HOME="<JDK 25>"
-javac FfmSmoke.java
-java --enable-native-access=ALL-UNNAMED FfmSmoke target\release\novashaders_core.dll ..\pack-example
-```
-
-## Сборка мода
-
-Требуется: JDK 25 (Minecraft 26.1.2), Rust (stable).
-
-```powershell
-# 1) Нативное ядро (cdylib). GNU-тулчейн не требует Microsoft C++ Build Tools:
-cd rust-core
-rustup toolchain install stable-x86_64-pc-windows-gnu
-cargo +stable-x86_64-pc-windows-gnu build --release
-
-# 2) Fabric-мод (DLL подхватится в natives/ автоматически):
-cd ..\java-mod
-.\gradlew build
-
-# Результат: build/libs/novashaders-1.0.0.jar  →  в папку mods/
-```
-
-> **Почему без Loom?** Minecraft 26.1.2 поставляется с официальным jar уже в
-> Mojang-именах, а отдельная загрузка mappings из метаданных Mojang убрана —
-> loom на этом падает (`Failed to find official mojang mappings for 26.1.2`).
-> Поэтому сборка обычная Gradle: компиляция против Mojang-jar из
-> `~/.gradle/caches/fabric-loom/minecraftMaven/.../minecraft-merged-deobf-26.1.2.jar`
-> (тот же jar генерирует любой Loom-проект под 26.1.2) + Fabric API с
-> maven.fabricmc.net. Подробности — в комментариях `java-mod/build.gradle`.
-
-Если DLL не собрана, Gradle соберёт чисто Java-версию (предупредит в логе) —
-мод запустится с Java-губернатором.
-
-## Структура
-
-```
-rust-core/                 Rust, без внешних крейтов (собирается офлайн)
-  src/preprocess.rs        GLSL-препроцессор OptiFine/Iris
-  src/optimize.rs          Минификация, хэши, tier-defines
-  src/governor.rs          Адаптивное разрешение (PI-подобный регулятор)
-  src/pipeline.rs          Параллельная обработка пака по всем ядрам
-  src/cache.rs             Кэш по хэшу (память + диск)
-  src/ffi.rs               C ABI для Java FFM (Java 25)
-  src/main.rs              CLI: preprocess / bench / govern / hash
-java-mod/                  Fabric-мод, MC 26.1.2, Java 25, Mojang mappings
-  .../NovaShadersMod.java  Инициализация, клавиши F6/F7/F8
-  .../ScaleManager.java    Масштаб main RenderTarget + пост-эффект
-  .../nativebridge/        FFM-мост к Rust + Java-фолбэк губернатора
-  .../pack/ShaderpackManager.java  Standalone Iris-паки без Iris: поиск,
-                                   распаковка, Rust-препроцессинг composite/final,
-                                   генерация ресурс-пака, PostChain-активация,
-                                   авто-тиры
-  .../gui/NovaShadersScreen.java   Экран настроек в стиле Iris (список паков,
-                                   кнопки, слайдеры FPS/масштаба)
-  .../mixin/               GameRenderer: замер кадра, resize, setPostEffect;
-                           VideoSettings: кнопка «Nova Shaders…»
-  assets/novashaders/      post_effect/upscale(+light).json + шейдеры
-pack-example/              Мини-шейдерпак для тестов и демо CLI
-CHANGELOG.md               История изменений по версиям (Keep a Changelog)
-docs/releases/v1.0.0.md    Текст GitHub-релиза v1.0.0 (копируется в Releases)
-```
-
-## Известные ограничения
-
-- Апскейл работает в разрешении main-таргета (как ванильный PostChain):
-  сцена рендерится в уменьшенный таргет, апскейл+резкость применяются там же,
-  финальный блит тянет на окно. GUI при масштабе < 1.0 будет мягче — это
-  плата за скорость; минимум масштаба 0.5 это ограничивает.
-- Препроцессор раскрывает object-like макросы, function-like оставляет как
-  есть (их раскроет драйвер). Полный GLSL-парсер здесь не нужен и не делается.
-- Тир-эффект (`RS_LOW` и т.д.) работает только в паках, которые эти макросы
-  проверяют, либо после ручной оптимизации CLI с нужным `--tier`.
-- Standalone-запуск Iris-паков — только `composite*`/`final` (см. раздел про
-  шейдерпаки): gbuffers/deferred/shadow проходы не выполняются, юниформы
-  пака остаются нулевыми. Полноценная замена Iris это не делает.
+- Upscaling happens at main-target resolution (like vanilla post chains):
+  below 100% scale the HUD/GUI is slightly softer — the price of speed,
+  bounded by your minimum scale.
+- Standalone packs: only `composite*`/`final` run; gbuffers/deferred/
+  shadow passes and dynamic pack uniforms are not there (see above).
+  It is a capable subset, not a full Iris replacement.
+- Tier macros (`RS_LOW`…) only affect packs that check them — which is
+  exactly what auto-tiers and the pack-quality setting rebuild for.

@@ -34,7 +34,7 @@ public final class NovaShadersHud implements HudElement {
             line += "  ·  pack: " + ShaderpackManager.activeName();
         }
         if (cfg.mode == ModConfig.Mode.OFF && scale >= 0.999) {
-            line += "  ·  F6 — включить";
+            line += "  ·  press F6 to enable";
         }
 
         Font font = mc.font;

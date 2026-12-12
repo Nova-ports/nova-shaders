@@ -59,7 +59,7 @@ public final class NovaShadersScreen extends Screen {
         int y = 96;
 
         addRenderableWidget(Button.builder(
-                Component.literal("Режим: " + modeLabel(cfg.mode)),
+                Component.literal("Mode: " + modeLabel(cfg.mode)),
                 btn -> {
                     ScaleManager.cycleMode();
                     rebuildWidgets();
@@ -67,7 +67,7 @@ public final class NovaShadersScreen extends Screen {
         y += 26;
 
         addRenderableWidget(Button.builder(
-                Component.literal("Мин. масштаб: " + String.format(Locale.ROOT, "%.2f", cfg.minScale)),
+                Component.literal("Min scale: " + String.format(Locale.ROOT, "%.2f", cfg.minScale)),
                 btn -> {
                     cfg.minScale = nextMinScale(cfg.minScale);
                     cfg.save(ScaleManager.gameDir());
@@ -77,7 +77,7 @@ public final class NovaShadersScreen extends Screen {
         y += 26;
 
         addRenderableWidget(Button.builder(
-                Component.literal("Качество пака: " + tierLabel(cfg.shaderpackTier)),
+                Component.literal("Pack quality: " + tierLabel(cfg.shaderpackTier)),
                 btn -> {
                     cfg.shaderpackTier = nextTierSetting(cfg.shaderpackTier);
                     cfg.save(ScaleManager.gameDir());
@@ -90,7 +90,7 @@ public final class NovaShadersScreen extends Screen {
         y += 26;
 
         addRenderableWidget(Button.builder(
-                Component.literal("Авто-тиры пака: " + (cfg.autoRetier ? "вкл" : "выкл")),
+                Component.literal("Pack auto-tiers: " + (cfg.autoRetier ? "on" : "off")),
                 btn -> {
                     cfg.autoRetier = !cfg.autoRetier;
                     cfg.save(ScaleManager.gameDir());
@@ -99,7 +99,7 @@ public final class NovaShadersScreen extends Screen {
         y += 26;
 
         addRenderableWidget(Button.builder(
-                Component.literal("HUD: " + (cfg.showHud ? "вкл" : "выкл")),
+                Component.literal("HUD: " + (cfg.showHud ? "on" : "off")),
                 btn -> {
                     cfg.showHud = !cfg.showHud;
                     cfg.save(ScaleManager.gameDir());
@@ -117,15 +117,15 @@ public final class NovaShadersScreen extends Screen {
         // Bottom row ---------------------------------------------------------
         int by = height - 24;
         addRenderableWidget(Button.builder(
-                Component.literal("Папка shaderpacks"),
+                Component.literal("Shaderpacks folder"),
                 btn -> openShaderpacksFolder())
                 .bounds(16, by, 130, 20).build());
         addRenderableWidget(Button.builder(
-                Component.literal("Обновить"),
+                Component.literal("Refresh"),
                 btn -> rebuildWidgets())
                 .bounds(150, by, 90, 20).build());
         addRenderableWidget(Button.builder(
-                Component.literal("Готово"),
+                Component.literal("Done"),
                 btn -> onClose())
                 .bounds(width - 110, by, 94, 20).build());
     }
@@ -144,9 +144,9 @@ public final class NovaShadersScreen extends Screen {
 
         // --- Pack list panel ---
         graphics.fill(listX - 4, listY - 4, listX + listW + 4, listBottom + 4, 0xB0000000);
-        graphics.text(f, "Шейдерпак (standalone, без Iris)", listX, listY - 12, 0xFFAAAAAA);
+        graphics.text(f, "Shaderpack (standalone, no Iris)", listX, listY - 12, 0xFFAAAAAA);
 
-        int total = packs.size() + 1; // + "(нет пака)"
+        int total = packs.size() + 1; // + "(no pack)"
         int visible = Math.max(1, (listBottom - listY) / ROW_H);
         scrollOffset = clamp(scrollOffset, 0, Math.max(0, total - visible));
 
@@ -157,7 +157,7 @@ public final class NovaShadersScreen extends Screen {
             String label;
             boolean selected;
             if (idx == 0) {
-                label = "(нет пака)";
+                label = "(no pack)";
                 selected = !ShaderpackManager.isActive();
             } else {
                 label = packs.get(idx - 1).getFileName().toString();
@@ -185,20 +185,20 @@ public final class NovaShadersScreen extends Screen {
         int sy = 36;
         String active = ShaderpackManager.isActive()
                 ? ShaderpackManager.activeName()
-                : (ShaderpackManager.isPending() ? "сборка…" : "нет (только апскейл)");
+                : (ShaderpackManager.isPending() ? "building…" : "none (upscale only)");
         double scale = ScaleManager.scale();
         String[] lines = {
-                "Активен: " + active,
-                String.format(Locale.ROOT, "Масштаб: %.2f (%.0f%% пикселей)", scale, scale * scale * 100),
-                "Тир губернатора: " + ScaleManager.tierName(),
-                String.format(Locale.ROOT, "Кадр: %.1f ms · цель %.1f ms (%.0f FPS)",
+                "Active: " + active,
+                String.format(Locale.ROOT, "Scale: %.2f (%.0f%% pixels)", scale, scale * scale * 100),
+                "Governor tier: " + ScaleManager.tierName(),
+                String.format(Locale.ROOT, "Frame: %.1f ms · target %.1f ms (%.0f FPS)",
                         ScaleManager.emaMs(),
                         cfg != null && cfg.targetFps > 0 ? 1000.0 / cfg.targetFps : 16.7,
                         cfg != null ? cfg.targetFps : 60),
-                "Ядро: " + (ScaleManager.nativeActive()
+                "Core: " + (ScaleManager.nativeActive()
                         ? "Rust " + com.novashaders.nativebridge.RustNative.version()
                         : "Java-fallback"),
-                "F6 — режим · F7 — следующий пак · F8 — этот экран"
+                "F6 — mode · F7 — next pack · F8 — this screen"
         };
         for (String line : lines) {
             graphics.text(f, line, rx, sy, 0xFFCCCCCC);
@@ -270,9 +270,9 @@ public final class NovaShadersScreen extends Screen {
 
     private static String modeLabel(ModConfig.Mode mode) {
         return switch (mode) {
-            case AUTO -> "авто";
-            case FIXED -> "фикс";
-            case OFF -> "выкл";
+            case AUTO -> "auto";
+            case FIXED -> "fixed";
+            case OFF -> "off";
         };
     }
 
@@ -282,7 +282,7 @@ public final class NovaShadersScreen extends Screen {
             case 1 -> "Balanced";
             case 2 -> "Lite";
             case 3 -> "Potato";
-            default -> "Авто";
+            default -> "Auto";
         };
     }
 
@@ -333,7 +333,7 @@ public final class NovaShadersScreen extends Screen {
         @Override
         protected void updateMessage() {
             double fps = 30.0 + this.value * (240.0 - 30.0);
-            setMessage(Component.literal("Цель: " + Math.round(fps) + " FPS"));
+            setMessage(Component.literal("Target: " + Math.round(fps) + " FPS"));
         }
 
         @Override
@@ -356,7 +356,7 @@ public final class NovaShadersScreen extends Screen {
         @Override
         protected void updateMessage() {
             double scale = 0.5 + this.value * 0.5;
-            setMessage(Component.literal(String.format(Locale.ROOT, "Фикс. масштаб: %.2f", scale)));
+            setMessage(Component.literal(String.format(Locale.ROOT, "Fixed scale: %.2f", scale)));
         }
 
         @Override

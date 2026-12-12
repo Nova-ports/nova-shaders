@@ -1,58 +1,61 @@
-# Changelog — история изменений Nova Shaders
+# Changelog — Nova Shaders version history
 
-Этот файл — журнал всех заметных изменений мода Nova Shaders: новые функции,
-исправления и изменения поведения по версиям. Формат основан на
-[Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — по
-[Semantic Versioning](https://semver.org/lang/ru/). Полный текст каждого
-релиза лежит в [`docs/releases/`](docs/releases/) и дублируется в описании
-одноимённого GitHub Release.
+This file is the human-readable history of notable changes to the Nova
+Shaders mod: new features, fixes and behaviour changes per version. The
+format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/). The full
+text of each release lives in [`docs/releases/`](docs/releases/) and is
+mirrored in the matching GitHub Release.
 
 ## [Unreleased]
 
-Изменений пока нет.
+Nothing yet.
 
 ## [1.0.0] — 2026-12-12
 
-Первый публичный релиз. Полный текст релиза:
+First public release. Full release text:
 [`docs/releases/v1.0.0.md`](docs/releases/v1.0.0.md).
 
-### Добавлено
+### Added
 
-- **Rust-ядро (cdylib + CLI)** — препроцессор GLSL в синтаксисе
-  OptiFine/Iris (`#include`, `#define`, `#ifdef/#if/#elif/#else/#endif`
-  с вычислителем выражений, `#pragma once`, хоистинг `#version`),
-  параллельная обработка паков по всем ядрам CPU и кэш программ по хэшу
-  содержимого. CLI: `preprocess`, `bench`, `govern`, `hash`.
-- **Standalone-режим без Iris** — мод сам запускает Iris-шейдерпаки из
-  папки `shaderpacks/`: распаковка, Rust-препроцессинг, конвертация
-  `composite*`/`final` под ванильный PostChain, генерация ресурс-пака
-  `NovaShadersStandalone` (формат 84.0), перезагрузка ресурсов и
-  валидация компиляции пассов до активации.
-- **Губернатор v2 (динамическое разрешение)** — медленная + быстрая EMA
-  времени кадра, шаги вниз по тяжести перегруза (×0.93 / ×0.88 / ×0.82,
-  кулдаун 10 кадров), медленные шаги вверх (×1.03, кулдаун 24), мёртвая
-  зона у цели, прилипание к масштабу 1.0 выше 0.97.
-- **Апскейл и резкость** — EASU-lite направленный апскейл + RCAS-lite
-  резкость; лёгкий вариант без sharpen-прохода при масштабе ≥ 0.88.
-- **Авто-тиры пака** (`autoRetier`) — при устойчиво низком тире губернатора
-  активный пак автоматически пересобирается с дешёвыми defines
-  (`RS_LOW` / `RS_ULTRA_LOW`), не чаще раза в 20 секунд и только вниз.
-- **GUI в стиле Iris** — экран Nova Shaders (список паков с прокруткой,
-  живой статус, кнопки режима/масштаба/тиров/HUD, слайдеры целевых FPS
-  и фиксированного масштаба, открытие папки `shaderpacks/`).
-  Доступ: кнопка «Nova Shaders…» в Video Settings или клавиша **F8**.
-- Клавиши **F6** (режим разрешения: авто/фикс/выкл) и **F7** (следующий
-  шейдерпак), HUD с масштабом/тиром/кадром и именем активного пака.
-- Чистая Java-реализация губернатора с тем же алгоритмом — мод работает
-  и без нативной библиотеки (препроцессинг паков тогда недоступен).
+- **Rust core (cdylib + CLI)** — GLSL preprocessor for OptiFine/Iris
+  syntax (`#include`, `#define`, `#ifdef/#if/#elif/#else/#endif` with
+  expression evaluation, `#pragma once`, `#version` hoisting), parallel
+  pack processing across CPU cores, and a content-hash program cache.
+  CLI subcommands: `preprocess`, `bench`, `govern`, `hash`.
+- **Standalone mode without Iris** — the mod runs Iris shaderpacks by
+  itself: pack extraction, Rust preprocessing of `composite*`/`final`
+  programs, conversion to vanilla PostChain conventions, generated
+  resource pack `NovaShadersStandalone` (format 84.0 for 26.1.2),
+  resource reload, and compile-validation of every pass before enabling.
+- **Governor v2 (dynamic resolution scaling)** — slow + fast EMA of frame
+  times, severity-scaled down-steps (×0.93 / ×0.88 / ×0.82, 10-frame
+  cooldown), gentle up-steps (×1.03, 24-frame cooldown), dead-band around
+  the target, and snap-to-1.0 above 0.97 scale.
+- **Upscale + sharpening** — EASU-lite edge-directed upscale and
+  RCAS-lite contrast-adaptive sharpening; a light single-pass variant
+  (no sharpening taps) engages from 0.88 scale up.
+- **Pack auto-tiers** (`autoRetier`) — when the governor stays at a worse
+  tier than the pack was built with, the pack is rebuilt with cheaper
+  defines (`RS_LOW` / `RS_ULTRA_LOW`), at most once per 20 s, downwards only.
+- **Iris-style GUI** — Nova Shaders screen (scrollable pack list, live
+  status, mode/min-scale/quality/auto-tier/HUD controls, FPS and
+  fixed-scale sliders, “open shaderpacks folder”), reachable via the
+  “Nova Shaders…” button in Video Settings or the **F8** key.
+- **Keys F6/F7/F8** — resolution mode cycle, standalone pack cycle, and
+  the settings screen; HUD overlay with scale, tier, frame time and the
+  active pack name.
+- **Pure-Java governor mirror** with the identical algorithm — dynamic
+  resolution and upscaling keep working even if the native library
+  cannot load (Rust preprocessing is then unavailable).
 
-### Ограничения первой версии
+### Limitations of the first version
 
-- Standalone запускает только `composite*` и `final`; проходы
-  `gbuffers_*`, `deferred*` и `shadow` не выполняются (нужен сам Iris),
-  юниформы пака, кроме сэмплеров, остаются нулевыми.
-- Если Iris установлен, одновременно два загрузчика одного пака не
-  поддерживаются: оставьте `"shaderpack": ""` в конфиге.
+- Standalone mode executes only `composite*` and `final`; `gbuffers_*`,
+  `deferred*` and `shadow` passes are not run (they need Iris itself),
+  and pack uniforms other than samplers stay zero.
+- If Iris is installed, running two loaders for the same pack at once is
+  not supported — leave `"shaderpack": ""` and let Iris load its pack.
 
 [Unreleased]: https://github.com/Nova-ports/nova-shaders/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.0
