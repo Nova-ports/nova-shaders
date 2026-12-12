@@ -1,0 +1,30 @@
+{
+    "schemaVersion": 1,
+    "id": "novashaders",
+    "version": "${version}",
+    "name": "Nova Shaders",
+    "description": "Шейдерное ядро на Rust для Minecraft 26.1.2: параллельный препроцессор шейдерпаков, адаптивное разрешение и апскейл с резкостью — тяжёлые шейдеры летят за счёт меньшего числа пикселей и нулевой работы на рендер-потоке. Работает без Iris: автономно запускает composite/final проходы Iris-паков из папки shaderpacks (F7).",
+    "authors": [
+        "NovaShaders Team"
+    ],
+    "contact": {},
+    "license": "MIT",
+    "environment": "client",
+    "entrypoints": {
+        "client": [
+            "com.novashaders.NovaShadersMod"
+        ]
+    },
+    "mixins": [
+        "novashaders.mixins.json"
+    ],
+    "depends": {
+        "fabricloader": ">=0.19.2",
+        "fabric-api": "*",
+        "minecraft": "26.1.2",
+        "java": ">=25"
+    },
+    "suggests": {
+        "iris": "*"
+    }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "novashaders-core"
+version = "1.0.0"
+edition = "2021"
+description = "Rust core for the NovaShaders Minecraft mod: GLSL shaderpack preprocessor/optimizer, parallel compile pipeline, adaptive quality governor"
+license = "MIT"
+
+[lib]
+name = "novashaders_core"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "nova-shaders-cli"
+path = "src/main.rs"
+
+# Zero external dependencies on purpose: the whole crate builds offline with
+# nothing but rustc. That keeps the Fabric jar reproducible and tiny.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
