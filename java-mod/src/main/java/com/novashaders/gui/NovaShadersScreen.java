@@ -31,6 +31,11 @@ public final class NovaShadersScreen extends Screen {
     private List<Path> packs = List.of();
     private int scrollOffset = 0;
 
+    // Toggle buttons: labels are refreshed in place. Never call
+    // rebuildWidgets() from a click handler — the event loop is iterating
+    // the children list at that moment, which breaks button handling.
+    private Button modeBtn, minScaleBtn, tierBtn, autoRetierBtn, hudBtn;
+
     // Layout (recomputed in init/render from width/height)
     private int listX, listY, listW, listBottom;
     private static final int ROW_H = 14;
@@ -58,25 +63,25 @@ public final class NovaShadersScreen extends Screen {
         int rw = Math.max(140, Math.min(210, width - rx - 16));
         int y = 96;
 
-        addRenderableWidget(Button.builder(
+        modeBtn = addRenderableWidget(Button.builder(
                 Component.literal("Mode: " + modeLabel(cfg.mode)),
                 btn -> {
                     ScaleManager.cycleMode();
-                    rebuildWidgets();
+                    refreshLabels();
                 }).bounds(rx, y, rw, 20).build());
         y += 26;
 
-        addRenderableWidget(Button.builder(
+        minScaleBtn = addRenderableWidget(Button.builder(
                 Component.literal("Min scale: " + String.format(Locale.ROOT, "%.2f", cfg.minScale)),
                 btn -> {
                     cfg.minScale = nextMinScale(cfg.minScale);
                     cfg.save(ScaleManager.gameDir());
                     ScaleManager.recreateGovernor();
-                    rebuildWidgets();
+                    refreshLabels();
                 }).bounds(rx, y, rw, 20).build());
         y += 26;
 
-        addRenderableWidget(Button.builder(
+        tierBtn = addRenderableWidget(Button.builder(
                 Component.literal("Pack quality: " + tierLabel(cfg.shaderpackTier)),
                 btn -> {
                     cfg.shaderpackTier = nextTierSetting(cfg.shaderpackTier);
@@ -85,25 +90,25 @@ public final class NovaShadersScreen extends Screen {
                     if (active != null && minecraft != null) {
                         ShaderpackManager.enableNamed(minecraft, active); // rebuild at new tier
                     }
-                    rebuildWidgets();
+                    refreshLabels();
                 }).bounds(rx, y, rw, 20).build());
         y += 26;
 
-        addRenderableWidget(Button.builder(
+        autoRetierBtn = addRenderableWidget(Button.builder(
                 Component.literal("Pack auto-tiers: " + (cfg.autoRetier ? "on" : "off")),
                 btn -> {
                     cfg.autoRetier = !cfg.autoRetier;
                     cfg.save(ScaleManager.gameDir());
-                    rebuildWidgets();
+                    refreshLabels();
                 }).bounds(rx, y, rw, 20).build());
         y += 26;
 
-        addRenderableWidget(Button.builder(
+        hudBtn = addRenderableWidget(Button.builder(
                 Component.literal("HUD: " + (cfg.showHud ? "on" : "off")),
                 btn -> {
                     cfg.showHud = !cfg.showHud;
                     cfg.save(ScaleManager.gameDir());
-                    rebuildWidgets();
+                    refreshLabels();
                 }).bounds(rx, y, rw, 20).build());
         y += 30;
 
@@ -122,7 +127,7 @@ public final class NovaShadersScreen extends Screen {
                 .bounds(16, by, 130, 20).build());
         addRenderableWidget(Button.builder(
                 Component.literal("Refresh"),
-                btn -> rebuildWidgets())
+                btn -> packs = ShaderpackManager.listShaderpacks())
                 .bounds(150, by, 90, 20).build());
         addRenderableWidget(Button.builder(
                 Component.literal("Done"),
@@ -232,7 +237,6 @@ public final class NovaShadersScreen extends Screen {
                 cfg.save(ScaleManager.gameDir());
             }
         }
-        rebuildWidgets();
         return true;
     }
 
@@ -255,6 +259,29 @@ public final class NovaShadersScreen extends Screen {
     }
 
     // ----------------------------------------------------------------- helpers
+
+    /** Update toggle-button labels in place (safe inside click handlers). */
+    private void refreshLabels() {
+        ModConfig cfg = ScaleManager.config();
+        if (cfg == null) return;
+        if (modeBtn != null) {
+            modeBtn.setMessage(Component.literal("Mode: " + modeLabel(cfg.mode)));
+        }
+        if (minScaleBtn != null) {
+            minScaleBtn.setMessage(Component.literal(
+                    "Min scale: " + String.format(Locale.ROOT, "%.2f", cfg.minScale)));
+        }
+        if (tierBtn != null) {
+            tierBtn.setMessage(Component.literal("Pack quality: " + tierLabel(cfg.shaderpackTier)));
+        }
+        if (autoRetierBtn != null) {
+            autoRetierBtn.setMessage(Component.literal(
+                    "Pack auto-tiers: " + (cfg.autoRetier ? "on" : "off")));
+        }
+        if (hudBtn != null) {
+            hudBtn.setMessage(Component.literal("HUD: " + (cfg.showHud ? "on" : "off")));
+        }
+    }
 
     private void openShaderpacksFolder() {
         try {

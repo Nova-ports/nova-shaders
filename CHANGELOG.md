@@ -11,6 +11,26 @@ mirrored in the matching GitHub Release.
 
 Nothing yet.
 
+## [1.0.3] — 2026-12-12
+
+### Fixed
+
+- **GUI toggles did nothing**: button handlers called
+  `rebuildWidgets()` while the click event loop was iterating the
+  widget list, breaking further input on the screen. Toggle buttons now
+  update their labels in place; Refresh re-reads the pack list directly.
+- **Shaderpacks not applying**: the generated resource pack is now
+  written into the directory the pack repository actually scans, and
+  its real repository id is resolved (folder-pack ids can carry prefixes
+  like `file/`) instead of guessing the plain folder name — a wrong id
+  silently prevented the pack (and its shaders) from ever loading.
+  Validation now distinguishes "shader source not loaded (pack not
+  selected)" from "GLSL failed to compile" in the log.
+- **Pack converter**: all `varying vec2` declarations (not just
+  `texCoord`) are unified onto `texCoord` so packs that name their
+  screen varying `uv`/`vUv`/… link against the screen-quad vertex
+  shader; remaining `varying` declarations become `in` for GLSL 330.
+
 ## [1.0.2] — 2026-12-12
 
 ### Fixed
@@ -81,7 +101,8 @@ First public release. Full release text:
 - If Iris is installed, running two loaders for the same pack at once is
   not supported — leave `"shaderpack": ""` and let Iris load its pack.
 
-[Unreleased]: https://github.com/Nova-ports/nova-shaders/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/Nova-ports/nova-shaders/compare/v1.0.3...HEAD
+[1.0.3]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.3
 [1.0.2]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.2
 [1.0.1]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.0

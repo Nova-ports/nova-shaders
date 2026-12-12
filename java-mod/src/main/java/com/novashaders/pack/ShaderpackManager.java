@@ -2,6 +2,7 @@ package com.novashaders.pack;
 
 import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.shaders.ShaderType;
 import com.mojang.blaze3d.shaders.UniformType;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.novashaders.ModConfig;
@@ -81,6 +82,8 @@ public final class ShaderpackManager {
     private static Path activeEntry;
     private static int builtTier = -1;
     private static long lastBuildMs;
+    /** Actual repository id of the generated pack (may carry a prefix). */
+    private static String resolvedPackId;
 
     private ShaderpackManager() {
     }
@@ -182,7 +185,10 @@ public final class ShaderpackManager {
         try {
             PackRepository repo = mc.getResourcePackRepository();
             Set<String> selected = new LinkedHashSet<>(repo.getSelectedIds());
-            if (selected.remove(GENERATED_PACK_ID)) {
+            boolean removed = selected.removeIf(id -> id.equals(GENERATED_PACK_ID)
+                    || id.equals(resolvedPackId)
+                    || id.endsWith("/" + GENERATED_PACK_ID));
+            if (removed) {
                 repo.setSelected(selected);
                 syncOptions(mc, selected);
                 if (wasActive) {
@@ -252,8 +258,20 @@ public final class ShaderpackManager {
         pendingEntry = entry;
         int tier = configuredTier();
         pendingTier = tier;
+        // Write the generated pack into the directory the repository
+        // actually scans (launchers can differ from the game dir).
+        Path resourcePackDir;
+        try {
+            resourcePackDir = mc.getResourcePackDirectory();
+        } catch (Throwable t) {
+            resourcePackDir = null;
+        }
+        if (resourcePackDir == null) {
+            resourcePackDir = gameDir.resolve("resourcepacks");
+        }
+        final Path rpDir = resourcePackDir;
         CompletableFuture
-                .supplyAsync(() -> buildGenerated(entry, tier), WORKER)
+                .supplyAsync(() -> buildGenerated(entry, tier, rpDir), WORKER)
                 .whenComplete((ok, err) -> mc.execute(() -> {
                     pending = false;
                     if (err != null) {
@@ -273,7 +291,7 @@ public final class ShaderpackManager {
     }
 
     /** Background thread: extract + preprocess + write generated pack. */
-    private static Boolean buildGenerated(Path entry, int tier) {
+    private static Boolean buildGenerated(Path entry, int tier, Path resourcePackDir) {
         try {
             Path packRoot = prepareExtracted(entry);
             Path shadersDir = Files.isDirectory(packRoot.resolve("shaders"))
@@ -298,7 +316,7 @@ public final class ShaderpackManager {
                 converted.add(convertFragment(src));
             }
 
-            writeGeneratedPack(passes, converted);
+            writeGeneratedPack(passes, converted, resourcePackDir);
             pendingPasses = passes;
             return Boolean.TRUE;
         } catch (Exception e) {
@@ -388,7 +406,28 @@ public final class ShaderpackManager {
         out = Pattern.compile("(?<![A-Za-z0-9_])texture2D\\s*\\(").matcher(out).replaceAll("texture(");
         out = replaceWord(out, "colortex0", "InSampler");
         out = replaceWord(out, "depthtex0", "DepthSampler");
-        out = Pattern.compile("\\bvarying(\\s+vec2\\s+texCoord\\b)")
+        // The screen-quad vertex shader only provides `texCoord`. Iris
+        // packs may name their vec2 varying differently (uv, vUv, ...) —
+        // unify every vec2 varying onto texCoord so linking succeeds.
+        java.util.LinkedHashSet<String> vec2Varyings = new java.util.LinkedHashSet<>();
+        var vm = Pattern.compile("\\bvarying\\s+vec2\\s+([A-Za-z_]\\w*)\\s*;").matcher(out);
+        while (vm.find()) {
+            vec2Varyings.add(vm.group(1));
+        }
+        for (String name : vec2Varyings) {
+            if (!name.equals("texCoord")) {
+                out = replaceWord(out, name, "texCoord");
+            }
+        }
+        out = Pattern.compile("\\bvarying(\\s+vec2\\s+texCoord\\s*;)")
+                .matcher(out).replaceAll("in$1");
+        out = dedupeTexCoordDecl(out);
+        if (!Pattern.compile("\\bin\\s+vec2\\s+texCoord\\b").matcher(out).find()
+                && Pattern.compile("\\btexCoord\\b").matcher(out).find()) {
+            out = injectAfterVersion(out, "in vec2 texCoord;");
+        }
+        // Remaining varyings: GLSL 330 fragment shaders want `in`.
+        out = Pattern.compile("\\bvarying(\\s+(?:vec3|vec4|float|int|bool)\\s+)")
                 .matcher(out).replaceAll("in$1");
         boolean usesGlFragColor = Pattern.compile("\\bgl_FragColor\\b").matcher(out).find();
         if (usesGlFragColor) {
@@ -399,6 +438,30 @@ public final class ShaderpackManager {
         }
         out = ensureVersionFirst(out);
         return out;
+    }
+
+    /** Keep only the first `in vec2 texCoord;` declaration. */
+    private static String dedupeTexCoordDecl(String src) {
+        var m = Pattern.compile("\\bin\\s+vec2\\s+texCoord\\s*;").matcher(src);
+        StringBuilder sb = null;
+        int last = 0;
+        boolean seen = false;
+        while (m.find()) {
+            if (!seen) {
+                seen = true;
+                continue;
+            }
+            if (sb == null) {
+                sb = new StringBuilder();
+            }
+            sb.append(src, last, m.start());
+            last = m.end();
+        }
+        if (sb == null) {
+            return src;
+        }
+        sb.append(src.substring(last));
+        return sb.toString();
     }
 
     private static String replaceWord(String src, String word, String replacement) {
@@ -433,8 +496,8 @@ public final class ShaderpackManager {
 
     // ------------------------------------------- generated resource pack
 
-    private static void writeGeneratedPack(List<Pass> passes, List<String> converted) throws IOException {
-        Path genRoot = gameDir.resolve("resourcepacks").resolve(GENERATED_PACK_ID);
+    private static void writeGeneratedPack(List<Pass> passes, List<String> converted, Path resourcePackDir) throws IOException {
+        Path genRoot = resourcePackDir.resolve(GENERATED_PACK_ID);
         Path assets = genRoot.resolve("assets");
         deleteTree(assets);
         Path postDir = assets.resolve(NovaShadersMod.MOD_ID).resolve("shaders").resolve("post");
@@ -507,25 +570,44 @@ public final class ShaderpackManager {
 
     private static void installGenerated(Minecraft mc) {
         try {
-            if (!Files.isRegularFile(mc.getResourcePackDirectory()
-                    .resolve(GENERATED_PACK_ID).resolve("pack.mcmeta"))) {
-                // resourcepacks dir may differ per launcher; fall back to ours.
-                Path ours = gameDir.resolve("resourcepacks").resolve(GENERATED_PACK_ID);
-                if (!Files.isRegularFile(ours.resolve("pack.mcmeta"))) {
-                    throw new IOException("generated pack not found under resourcepacks/");
-                }
-            }
             PackRepository repo = mc.getResourcePackRepository();
             repo.reload();
+            // The repository id of a folder pack is not guaranteed to be
+            // the plain folder name (prefixes like "file/" exist) — find
+            // the real id instead of guessing, otherwise the pack is
+            // silently never selected and its shaders never load.
+            String packId = findPackId(repo);
+            if (packId == null) {
+                NovaShadersMod.LOGGER.error(
+                        "NovaShaders: generated pack '{}' not found by repository; available ids: {}",
+                        GENERATED_PACK_ID, repo.getAvailableIds());
+                sendStatus(mc, "generated pack not found in resourcepacks (see log)");
+                return;
+            }
+            resolvedPackId = packId;
             Set<String> selected = new LinkedHashSet<>(repo.getSelectedIds());
-            selected.add(GENERATED_PACK_ID);
+            selected.add(packId);
             repo.setSelected(selected);
             syncOptions(mc, selected);
+            NovaShadersMod.LOGGER.info("NovaShaders: enabling generated pack id '{}'", packId);
             mc.reloadResourcePacks().whenComplete((v, err) -> mc.execute(() -> finishInstall(mc, err)));
         } catch (Throwable t) {
             NovaShadersMod.LOGGER.error("NovaShaders: could not install generated pack: {}", t.toString());
             sendStatus(mc, "shaderpack was not applied (see log)");
         }
+    }
+
+    private static String findPackId(PackRepository repo) {
+        String suffixed = null;
+        for (String id : repo.getAvailableIds()) {
+            if (id.equals(GENERATED_PACK_ID)) {
+                return id;
+            }
+            if (id.endsWith("/" + GENERATED_PACK_ID)) {
+                suffixed = id;
+            }
+        }
+        return suffixed;
     }
 
     private static void finishInstall(Minecraft mc, Throwable err) {
@@ -540,7 +622,7 @@ public final class ShaderpackManager {
         // so a broken pack shader disables cleanly instead of crash-looping
         // through ShaderManager recovery.
         try {
-            if (!validatePassPipelines()) {
+            if (!validatePassPipelines(mc)) {
                 activeName = null; activeEntry = null;
                 ScaleManager.refreshPostEffect();
                 sendStatus(mc, "shaderpack failed to compile — details in log, pack disabled");
@@ -562,23 +644,50 @@ public final class ShaderpackManager {
         sendStatus(mc, "shaderpack (standalone): " + activeName);
     }
 
-    private static boolean validatePassPipelines() {
+    private static boolean validatePassPipelines(Minecraft mc) {
         for (int i = 0; i < pendingPasses.size(); i++) {
+            Identifier fragId = Identifier.fromNamespaceAndPath(
+                    NovaShadersMod.MOD_ID, "post/pack" + i);
+            // Distinguish "pack never loaded" (source missing from the
+            // ShaderManager cache) from "source present but GLSL broken":
+            // the fixes for those two are completely different.
+            String source = null;
+            try {
+                source = mc.getShaderManager().getShader(fragId, ShaderType.FRAGMENT);
+            } catch (Throwable t) {
+                NovaShadersMod.LOGGER.error("NovaShaders: shader source lookup failed for pass {}: {}",
+                        i, t.toString());
+            }
+            if (source == null) {
+                NovaShadersMod.LOGGER.error(
+                        "NovaShaders: standalone pass {} ({}) source not loaded — generated pack was not selected by the repository",
+                        i, pendingPasses.get(i).fileName());
+                return false;
+            }
             var builder = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
                     .withLocation(Identifier.fromNamespaceAndPath(NovaShadersMod.MOD_ID, "pack_validate_" + i))
                     .withVertexShader(SCREENQUAD)
-                    .withFragmentShader(Identifier.fromNamespaceAndPath(NovaShadersMod.MOD_ID, "post/pack" + i))
+                    .withFragmentShader(fragId)
                     .withSampler("InSampler");
             if (pendingPasses.get(i).usesDepth()) {
                 builder.withSampler("DepthSampler");
             }
             builder.withUniform("SamplerInfo", UniformType.UNIFORM_BUFFER);
-            CompiledRenderPipeline compiled = RenderSystem.getDevice().precompilePipeline(builder.build());
+            CompiledRenderPipeline compiled;
+            try {
+                compiled = RenderSystem.getDevice().precompilePipeline(builder.build());
+            } catch (Throwable t) {
+                NovaShadersMod.LOGGER.error("NovaShaders: standalone pass {} ({}) compile threw: {}",
+                        i, pendingPasses.get(i).fileName(), t.toString());
+                return false;
+            }
             if (compiled == null || !compiled.isValid()) {
                 NovaShadersMod.LOGGER.error("NovaShaders: standalone pass {} ({}) failed to compile",
                         i, pendingPasses.get(i).fileName());
                 return false;
             }
+            NovaShadersMod.LOGGER.info("NovaShaders: standalone pass {} ({}) validated OK",
+                    i, pendingPasses.get(i).fileName());
         }
         return true;
     }
