@@ -34,19 +34,25 @@ public abstract class VideoSettingsMixin {
 
     @Inject(method = "addOptions", at = @At("TAIL"))
     private void novashaders$addButton(CallbackInfo ci) {
-        // Guard against duplicates on repeated init/rebuild cycles.
-        Screen self = (Screen) (Object) this;
-        for (var child : self.children()) {
-            if (child instanceof Button b && b.getMessage().getString().startsWith("Nova Shaders")) {
-                return;
+        try {
+            // Guard against duplicates on repeated init/rebuild cycles.
+            Screen self = (Screen) (Object) this;
+            for (var child : self.children()) {
+                if (child instanceof Button b && b.getMessage().getString().startsWith("Nova Shaders")) {
+                    return;
+                }
             }
+            Minecraft mc = Minecraft.getInstance();
+            Button button = Button.builder(
+                            Component.literal("Nova Shaders…"),
+                            btn -> mc.setScreen(new NovaShadersScreen(self)))
+                    .bounds(10, Math.max(10, height - 28), 130, 20)
+                    .build();
+            addRenderableWidget(button);
+        } catch (Throwable t) {
+            // A broken extra button must never break Video Settings itself.
+            com.novashaders.NovaShadersMod.LOGGER.warn(
+                    "NovaShaders: could not add Video Settings button: {}", t.toString());
         }
-        Minecraft mc = Minecraft.getInstance();
-        Button button = Button.builder(
-                        Component.literal("Nova Shaders…"),
-                        btn -> mc.setScreen(new NovaShadersScreen(self)))
-                .bounds(10, height - 28, 130, 20)
-                .build();
-        addRenderableWidget(button);
     }
 }

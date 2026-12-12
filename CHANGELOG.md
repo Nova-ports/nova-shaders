@@ -11,6 +11,21 @@ mirrored in the matching GitHub Release.
 
 Nothing yet.
 
+## [1.0.2] — 2026-12-12
+
+### Fixed
+
+- **Letterboxed title screen / unclickable buttons**: the governor also
+  ran on the main menu (panorama frames), shrinking the main render
+  target before entering a world — the picture got black bars and every
+  mouse click landed offset from the visible buttons. Dynamic scaling
+  now applies in-world only (menus always render at native resolution),
+  resize handling uses the framebuffer size from the resize event
+  instead of querying the window mid-resize, and governor input is
+  ignored for the first 2 s after joining a world (load hitches no
+  longer slam the scale down). The Video Settings button injection is
+  also wrapped so it can never break the screen it decorates.
+
 ## [1.0.1] — 2026-12-12
 
 ### Fixed
@@ -66,6 +81,7 @@ First public release. Full release text:
 - If Iris is installed, running two loaders for the same pack at once is
   not supported — leave `"shaderpack": ""` and let Iris load its pack.
 
-[Unreleased]: https://github.com/Nova-ports/nova-shaders/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/Nova-ports/nova-shaders/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.2
 [1.0.1]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.0

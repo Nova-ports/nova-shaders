@@ -35,6 +35,13 @@ public final class ScaleManager {
     private static double appliedScale = 1.0;
     private static long lastFrameNanos = 0L;
     private static boolean postEffectErrorLogged = false;
+    private static boolean wasInWorld;
+    private static long worldJoinMillis;
+    private static int fbWidth;
+    private static int fbHeight;
+
+    /** Ignore governor input for this long after entering a world. */
+    private static final long WORLD_WARMUP_MS = 2000L;
 
     private ScaleManager() {
     }
@@ -96,8 +103,30 @@ public final class ScaleManager {
         lastFrameNanos = now;
         if (config == null || governor == null) return;
 
+        if (!isInWorld()) {
+            // Menus render at native resolution only. Scaling the main
+            // target on the title screen letterboxes the picture and
+            // shifts every mouse click (buttons become unclickable).
+            wasInWorld = false;
+            desiredScale = 1.0;
+            if (appliedScale != 1.0) {
+                appliedScale = 1.0;
+                applyScale();
+            }
+            return;
+        }
+
+        long nowMs = System.currentTimeMillis();
+        if (!wasInWorld) {
+            wasInWorld = true;
+            worldJoinMillis = nowMs;
+        }
+        // Skip governor input during the join hitch (chunk loading,
+        // shader compiles) so startup stalls don't slam the scale down.
+        boolean warmedUp = nowMs - worldJoinMillis >= WORLD_WARMUP_MS;
+
         desiredScale = switch (config.mode) {
-            case AUTO -> governor.update(frameMs);
+            case AUTO -> warmedUp ? governor.update(frameMs) : governor.scale();
             case FIXED -> config.fixedScale;
             case OFF -> 1.0;
         };
@@ -114,11 +143,27 @@ public final class ScaleManager {
         ShaderpackManager.maybeAutoRetier();
     }
 
-    /** Called after the vanilla window resize reapplies full size. */
-    public static void onWindowResized() {
-        appliedScale = -1.0; // force reapply below
+    /**
+     * Called after the vanilla window resize reapplies full size.
+     * Uses the framebuffer dims from the resize event itself (querying
+     * the window mid-resize can return stale width/height, which used
+     * to letterbox the picture with a wrong-aspect main target).
+     */
+    public static void onWindowResized(int width, int height) {
+        if (width > 0 && height > 0) {
+            fbWidth = width;
+            fbHeight = height;
+        }
+        if (!isInWorld()) {
+            desiredScale = 1.0;
+        }
         appliedScale = desiredScale;
         applyScale();
+    }
+
+    private static boolean isInWorld() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc != null && mc.level != null && mc.player != null;
     }
 
     public static ModConfig.Mode cycleMode() {
@@ -131,6 +176,9 @@ public final class ScaleManager {
             case FIXED -> config.fixedScale;
             case OFF -> 1.0;
         };
+        if (!isInWorld()) {
+            desiredScale = 1.0; // menus stay native; mode applies in-world
+        }
         appliedScale = desiredScale;
         applyScale();
         return config.mode;
@@ -149,8 +197,10 @@ public final class ScaleManager {
             Window window = mc.getWindow();
             if (window == null) return;
 
-            int targetW = Math.max(2, (int) Math.round(window.getWidth() * appliedScale));
-            int targetH = Math.max(2, (int) Math.round(window.getHeight() * appliedScale));
+            int baseW = fbWidth > 0 ? fbWidth : window.getWidth();
+            int baseH = fbHeight > 0 ? fbHeight : window.getHeight();
+            int targetW = Math.max(2, (int) Math.round(baseW * appliedScale));
+            int targetH = Math.max(2, (int) Math.round(baseH * appliedScale));
             RenderTarget main = mc.getMainRenderTarget();
             if (main != null && (main.width != targetW || main.height != targetH)) {
                 main.resize(targetW, targetH);

@@ -25,6 +25,6 @@ public abstract class GameRendererMixin implements GameRendererInvoker {
     /** Vanilla resize restores full window size; re-apply our scale after it. */
     @Inject(method = "resize", at = @At("TAIL"))
     private void novashaders$onResize(int width, int height, CallbackInfo ci) {
-        ScaleManager.onWindowResized();
+        ScaleManager.onWindowResized(width, height);
     }
 }
