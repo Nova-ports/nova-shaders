@@ -4,6 +4,18 @@
 механиками. Центр тяжести — **нативное ядро на Rust** (`rust-core/`), Java —
 тонкая Fabric-обёртка (`java-mod/`).
 
+![Minecraft](https://img.shields.io/badge/Minecraft-26.1.2-44BD32)
+![Java](https://img.shields.io/badge/Java-25-ED8B00)
+![Fabric Loader](https://img.shields.io/badge/Fabric_Loader-%3E%3D0.19.2-blue)
+![Rust](https://img.shields.io/badge/Rust-core-DEA584)
+![License](https://img.shields.io/badge/License-MIT-yellow)
+
+> **Документация репозитория:** этот [README.md](README.md) — обзор,
+> установка и использование; [CHANGELOG.md](CHANGELOG.md) — история
+> изменений по версиям; [docs/releases/v1.0.0.md](docs/releases/v1.0.0.md) —
+> текст релиза 1.0.0 для GitHub Releases. Готовый мод —
+> `novashaders-1.0.0.jar` в релизе [v1.0.0](https://github.com/Nova-ports/nova-shaders/releases/tag/v1.0.0).
+
 ## Почему «даже тяжёлые шейдеры летают» — и где граница честности
 
 Rust не ускоряет GPU: если фрагментный шейдер просит 40 выборок текстуры на
@@ -203,6 +215,8 @@ java-mod/                  Fabric-мод, MC 26.1.2, Java 25, Mojang mappings
                            VideoSettings: кнопка «Nova Shaders…»
   assets/novashaders/      post_effect/upscale(+light).json + шейдеры
 pack-example/              Мини-шейдерпак для тестов и демо CLI
+CHANGELOG.md               История изменений по версиям (Keep a Changelog)
+docs/releases/v1.0.0.md    Текст GitHub-релиза v1.0.0 (копируется в Releases)
 ```
 
 ## Известные ограничения
